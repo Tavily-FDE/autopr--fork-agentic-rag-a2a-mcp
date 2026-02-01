@@ -1,6 +1,7 @@
 import httpx
 from a2a.client import A2AClient
-from a2a.types import AgentCard
+from a2a.types import AgentCard, SendMessageRequest, Message, TextPart, Role, MessageSendParams
+from a2a.client.helpers import create_text_message_object
 
 class AgentConnector:
     """
@@ -30,17 +31,38 @@ class AgentConnector:
         try:
             async with httpx.AsyncClient(timeout=300.0) as httpx_client:
                 client = A2AClient(
-                    base_url=self.agent_card.base_url.rstrip('/'),
-                    httpx_client=httpx_client
+                    httpx_client=httpx_client,
+                    url=self.agent_card.url.rstrip('/')
+                )
+                
+                # Create a Message object with the text content
+                message_obj = create_text_message_object(role=Role.user, content=message)
+                
+                # Create the SendMessageRequest
+                request = SendMessageRequest(
+                    id=session_id,
+                    params=MessageSendParams(message=message_obj)
                 )
                 
                 # Send the message to the agent
-                response = await client.send_request(
-                    message=message,
-                    session_id=session_id
-                )
+                response = await client.send_message(request=request)
                 
-                return response
+                # Extract response message from the Task result
+                if hasattr(response, 'result') and response.result:
+                    task = response.result
+                    # Get the most recent message from the agent
+                    if task.status and task.status.message:
+                        message = task.status.message
+                        if message.parts and len(message.parts) > 0:
+                            # Extract text from the first part
+                            part = message.parts[0]
+                            if hasattr(part, 'root') and hasattr(part.root, 'text'):
+                                return part.root.text
+                            elif hasattr(part, 'text'):
+                                return part.text
+                    # Fallback: return task info if no message found
+                    return str(task)
+                return str(response)
                 
         except Exception as e:
             return f"Error communicating with agent: {str(e)}"

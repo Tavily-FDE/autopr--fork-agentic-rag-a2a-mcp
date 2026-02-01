@@ -17,12 +17,12 @@ from a2a.client import A2ACardResolver
 import httpx
 
 st.set_page_config(
-    page_title="MCPxA2AxAgentic-RAG System", 
+    page_title="Agentic-RAG SystemxA2AxMCP", 
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-st.title("🤖 MCPxA2AxAgentic-RAG System")
+st.title("🤖 Agentic-RAG SystemxA2AxMCP")
 st.markdown("*Intelligent document processing with A2A agents, MCP tools, and centralized model management*")
 
 # Initialize session state
