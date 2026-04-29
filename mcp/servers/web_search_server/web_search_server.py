@@ -1,6 +1,6 @@
 """
 MCP Web Search Server
-A Model Context Protocol server that provides web search capabilities using SerpAPI
+A Model Context Protocol server that provides web search capabilities using SerpAPI or Tavily
 """
 
 import asyncio
@@ -23,10 +23,13 @@ app = Server("web-search-server")
 # Configuration
 SERPAPI_KEY = os.environ.get("SERPAPI_KEY")
 SERPAPI_URL = "https://serpapi.com/search"
+TAVILY_API_KEY = os.environ.get("TAVILY_API_KEY")
+SEARCH_PROVIDER = os.environ.get("SEARCH_PROVIDER", "serpapi").lower()
 
 # Debug logging
 logger.info(f"🚀 Starting MCP Web Search Server...")
 logger.info(f"Starting MCP Web Search Server...")
+logger.info(f"Search provider: {SEARCH_PROVIDER}")
 if SERPAPI_KEY:
     logger.info(f"✅ SERPAPI_KEY found: {SERPAPI_KEY[:10]}...")
 else:
@@ -43,13 +46,19 @@ else:
     else:
         logger.warning(f"❌ SERPAPI_KEY still not found after loading .env")
 
+if SEARCH_PROVIDER == "tavily":
+    if TAVILY_API_KEY:
+        logger.info(f"✅ TAVILY_API_KEY found: {TAVILY_API_KEY[:10]}...")
+    else:
+        logger.warning(f"⚠️  TAVILY_API_KEY not found but SEARCH_PROVIDER is set to 'tavily'")
+
 @app.list_tools()
 async def list_tools() -> List[Tool]:
     """Return available web search tools"""
     return [
         Tool(
             name="web_search",
-            description="Search the web for current information and facts using SerpAPI",
+            description="Search the web for current information and facts using SerpAPI or Tavily (configured via SEARCH_PROVIDER env var)",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -83,11 +92,51 @@ async def call_tool(name: str, arguments: dict) -> List[TextContent]:
         raise ValueError("Query parameter is required")
     
     try:
-        result = await search_web(query, max_results)
+        if SEARCH_PROVIDER == "tavily":
+            result = await search_web_tavily(query, max_results)
+        else:
+            result = await search_web(query, max_results)
         return [TextContent(type="text", text=result)]
     except Exception as e:
         logger.error(f"Web search error: {e}")
         return [TextContent(type="text", text=f"Search failed: {str(e)}")]
+
+async def search_web_tavily(query: str, max_results: int = 5) -> str:
+    """Perform web search using Tavily"""
+    if not TAVILY_API_KEY:
+        return "❌ No Tavily API key found. Please set the TAVILY_API_KEY environment variable."
+
+    try:
+        from tavily import AsyncTavilyClient
+        client = AsyncTavilyClient(api_key=TAVILY_API_KEY)
+
+        logger.info(f"Searching (Tavily) for: {query}")
+        response = await client.search(query=query, max_results=max_results)
+
+        results = response.get("results", [])
+        if not results:
+            return f"🔍 No search results found for: '{query}'. Try different keywords."
+
+        formatted_results = []
+        formatted_results.append(f"🔍 **Web Search Results for: {query}**\n")
+
+        for i, item in enumerate(results[:max_results], 1):
+            title = item.get('title', 'No title')
+            link = item.get('url', 'No link')
+            snippet = item.get('content', 'No description available')
+
+            formatted_results.append(f"**{i}. {title}**")
+            formatted_results.append(f"🔗 {link}")
+            formatted_results.append(f"📝 {snippet}")
+            formatted_results.append("")
+
+        result = "\n".join(formatted_results)
+        logger.info(f"Successfully returned {len(results)} search results (Tavily)")
+        return result
+
+    except Exception as e:
+        logger.error(f"Tavily search error: {e}")
+        return f"❌ Tavily search failed: {str(e)}"
 
 async def search_web(query: str, max_results: int = 5) -> str:
     """Perform web search using SerpAPI"""
